@@ -1,0 +1,7 @@
+Mimos.exe
+embutido/
+*.novo
+*.syso
+ligar/__pycache__/
+tela.exe
+.venv/

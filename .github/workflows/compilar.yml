@@ -1,0 +1,59 @@
+name: Compilar
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compilar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - name: A tag confere com a versão do código
+        if: github.ref_type == 'tag'
+        run: grep -qx "const version = \"${GITHUB_REF_NAME#v}\"" version.go
+      - run: ./build.sh
+      - run: test -z "$(gofmt -l .)" && go vet . && go test . && node --check web/app.js
+      - id: sem-assinatura
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mimos-sem-assinatura
+          path: Mimos.exe
+          if-no-files-found: error
+      # Só roda depois que o SignPath aprovar o projeto e as variáveis forem criadas.
+      - name: Assinar
+        if: github.ref_type == 'tag' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.sem-assinatura.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: assinado
+      - name: Montar o pacote
+        if: github.ref_type == 'tag'
+        run: |
+          if [ -f assinado/Mimos.exe ]; then cp assinado/Mimos.exe Mimos.exe; fi
+          mkdir -p pacote
+          zip -j "pacote/Mimos-${GITHUB_REF_NAME#v}.zip" Mimos.exe README.md LICENSE LICENCAS-DE-TERCEIROS.txt
+          cd pacote && sha256sum *.zip > SHA256SUMS.txt
+      - if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pacote
+          path: pacote/
+          if-no-files-found: error
